@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vol desk</title>
+<meta name="description" content="Vol desk is a turn-based options market-making game. You quote bid and ask volatility on one-week Bitcoin options, customers trade against you, you hedge delta, and fifty levels go from a calm first day with coaching to a live desk with funding costs, model decay and a stop-loss, and along the way where you set skew and quote size, spend a research budget on pricing, flow and jump models, trade with other desks, hedge delta, and each round shows where your profit and loss came from: spread, delta, gamma, theta, vega and skew. A trading simulator for learning what a quant researcher or trader does on a crypto options desk, drawn as a volatility smile chart with a risk panel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the vol smile is the stage on the left; a narrow risk column on the right reads like a desk's risk sheet. */
+:root {
+  --bg: #eceef4; --panel: #fbfbfd; --line: #d3d7e3; --ink: #141a2e; --muted: #5b6483;
+  --accent: #a86a00; --accent-soft: rgba(168,106,0,.14);
+  --gain: #0b7d5f; --loss: #c23b2b; --screen: rgba(70,90,160,.13);
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1526; --panel: #171f37; --line: #2b3557; --ink: #e7eaf4; --muted: #929bb8;
+    --accent: #f2b441; --accent-soft: rgba(242,180,65,.16);
+    --gain: #4fcfab; --loss: #f27a68; --screen: rgba(150,170,240,.13);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1526; --panel: #171f37; --line: #2b3557; --ink: #e7eaf4; --muted: #929bb8;
+  --accent: #f2b441; --accent-soft: rgba(242,180,65,.16);
+  --gain: #4fcfab; --loss: #f27a68; --screen: rgba(150,170,240,.13);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font: 800 44px/0.95 var(--display); letter-spacing: .01em; text-transform: uppercase; }
+h1 span { color: var(--accent); }
+h1 sup { font-size: 20px; color: var(--muted); vertical-align: top; }
+h2 { font: 600 20px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.gain { color: var(--gain); } .loss { color: var(--loss); } .muted { color: var(--muted); }
+
+.top { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; justify-content: space-between; }
+.top p { margin: 4px 0 0; color: var(--muted); max-width: 46ch; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.stat { display: flex; flex-direction: column; }
+.stat small { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.stat b { font: 500 20px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.dots { display: flex; gap: 5px; align-items: center; height: 24px; }
+.dots i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.dots i.on { background: var(--loss); border-color: var(--loss); }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.brief { border-left: 4px solid var(--accent); }
+.brief ol { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 20px; counter-reset: s; }
+.brief li { counter-increment: s; }
+.brief li::before { content: counter(s); font: 800 22px/1 var(--display); color: var(--accent); margin-right: 8px; }
+.brief li b { font-weight: 600; }
+.brief .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+
+.grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 36px; } }
+
+.news { font-size: 14px; padding: 8px 10px; background: var(--accent-soft); border-radius: 4px; }
+.news b { font: 600 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-right: 6px; }
+canvas { display: block; width: 100%; }
+#smile { height: 290px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 3px solid var(--accent); }
+.legend .l-screen::before { height: 10px; border: 0; background: var(--screen); outline: 1px solid var(--line); }
+.legend .l-fair::before { border-top: 2px dashed var(--ink); }
+.legend .l-fill::before { width: 0; border: 6px solid transparent; border-bottom: 9px solid var(--ink); border-top: 0; }
+
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; }
+.ctl label { display: flex; justify-content: space-between; align-items: baseline; font-weight: 500; }
+.ctl label output { font: 500 18px var(--mono); color: var(--accent); }
+.ctl small { color: var(--muted); font-size: 12.5px; display: block; }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 6px 0 2px; }
+input[type=range]:disabled { opacity: .45; }
+.readout { font-size: 14px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: 600 14px var(--body); color: var(--ink); background: transparent; border: 1.5px solid var(--line); border-radius: 4px; padding: 10px 14px; cursor: pointer; }
+button:hover { border-color: var(--ink); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button.primary:hover { filter: brightness(1.08); }
+button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+.seg { display: flex; gap: 6px; margin: 6px 0 2px; }
+.seg button { flex: 1; padding: 6px 8px; }
+.levels { max-width: 460px; margin-top: 10px; gap: 4px; }
+.levels button { padding: 6px 0; min-width: 30px; font-family: var(--mono); }
+.lvl { display: flex; gap: 6px; margin-top: 10px; max-width: 460px; }
+.lvl select { flex: 1; min-width: 0; font: 500 14px var(--body); color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 4px; padding: 8px; }
+.lvl button { padding: 8px 12px; }
+.levelName { margin-top: 6px; font-size: 14px; }
+.levelName b { font: 600 16px var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin-right: 6px; }
+.coach { font-size: 14px; padding: 8px 10px; border: 1.5px dashed var(--accent); border-radius: 4px; }
+.coach b { color: var(--accent); }
+.seg button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.research { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.rhead { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.rhead b { font: 600 16px var(--display); letter-spacing: .06em; text-transform: uppercase; }
+button small { display: block; font-weight: 400; font-size: 11.5px; opacity: .85; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.step { font-size: 13px; color: var(--muted); }
+.step b { color: var(--ink); font-weight: 600; }
+
+.fills { margin: 0; padding: 0; list-style: none; font-size: 13.5px; display: flex; flex-direction: column; gap: 3px; }
+.fills li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--line); padding-bottom: 3px; }
+.tag { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; margin-left: 6px; }
+
+.meter { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: baseline; }
+.meter .name { font-weight: 600; }
+.meter .cap { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
+.bar { grid-column: 1 / -1; height: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; position: relative; overflow: hidden; }
+.bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+.bar i { position: absolute; top: 0; bottom: 0; background: var(--accent); }
+.bar i.hot { background: var(--loss); }
+.pill { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: 3px; border: 1px solid currentColor; margin-left: 6px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th { text-align: right; font: 500 11px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 0 0 4px 10px; }
+td { text-align: right; padding: 4px 0 4px 10px; border-top: 1px solid var(--line); font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; font-family: var(--body); }
+
+.attr { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; gap: 5px 10px; align-items: center; font-size: 13.5px; }
+.attr .b { height: 10px; position: relative; background: var(--bg); border-radius: 2px; }
+.attr .b::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
+.attr .b i { position: absolute; top: 0; bottom: 0; border-radius: 1px; }
+.attr .tot { grid-column: 1 / -1; display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 6px; font-weight: 600; }
+.notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.notes li { padding-left: 10px; border-left: 3px solid var(--muted); }
+.notes li.good { border-color: var(--gain); } .notes li.bad { border-color: var(--loss); } .notes li.event { border-color: var(--accent); font-weight: 500; }
+
+.debrief h3 { font: 800 40px/1 var(--display); text-transform: uppercase; color: var(--accent); }
+.debrief .big { font: 500 30px var(--mono); }
+.debrief .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+#curve { height: 90px; }
+details { border-top: 1px solid var(--line); padding-top: 12px; }
+summary { cursor: pointer; font: 600 18px var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 24px; margin: 12px 0 0; }
+dt { font-weight: 600; } dd { margin: 0; color: var(--muted); font-size: 14px; }
+footer { font-size: 12.5px; color: var(--muted); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Vol <span>desk</span></h1>
+      <p>One day making markets in Bitcoin options. Earn the spread, keep your risk flat, and see where every dollar came from. Fifty levels take you from a calm first day to the gauntlet.</p>
+      <div class="lvl"><button type="button" id="lvPrev" aria-label="Previous level">◀</button><select id="levelSel" aria-label="Level"></select><button type="button" id="lvNext" aria-label="Next level">▶</button></div>
+      <div class="levelName" id="levelName"></div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <section class="panel brief" id="brief">
+    <ol id="briefList"></ol>
+    <div class="row">
+      <span class="muted" id="briefNote"></span>
+      <button id="hideBrief" type="button">Hide these steps</button>
+    </div>
+  </section>
+
+  <section class="panel debrief" id="debrief" hidden></section>
+
+  <main class="grid">
+    <div class="col">
+      <section class="panel">
+        <h2>Your quotes on the vol smile</h2>
+        <div class="news" id="news"></div>
+        <canvas id="smile" role="img" aria-label="Chart of implied volatility by strike showing your bid and offer, the range other desks are quoting, and this round's trades"></canvas>
+        <div class="legend">
+          <span>Your bid and offer</span>
+          <span class="l-screen">Where other desks are quoting</span>
+          <span class="l-fair">Fair value last round</span>
+          <span class="l-fill">A trade (pointing up: a customer bought from you)</span>
+        </div>
+        <div class="controls">
+          <div class="ctl">
+            <label for="mark">Mid vol <output id="markOut"></output></label>
+            <input type="range" id="mark" min="30" max="95" step="0.5">
+            <small>Your estimate of fair value. Shade it down to sell options, up to buy them.</small>
+          </div>
+          <div class="ctl">
+            <label for="width">Spread <output id="widthOut"></output></label>
+            <input type="range" id="width" min="1" max="14" step="0.5">
+            <small>The gap between bid and offer, in vol points. Wider is safer and trades less.</small>
+          </div>
+          <div class="ctl" id="ctlTilt">
+            <label for="tilt">Skew <output id="tiltOut"></output></label>
+            <input type="range" id="tilt" min="0.2" max="2" step="0.05">
+            <small>How much richer downside puts are than upside calls. Get it wrong and only your wings get picked off.</small>
+          </div>
+          <div class="ctl" id="ctlSize">
+            <label id="sizeLabel">Quote size <output id="sizeOut"></output></label>
+            <div class="seg" id="size" role="group" aria-labelledby="sizeLabel"></div>
+            <small>How much you trade with each customer. Large doubles your spread income and your mistakes.</small>
+          </div>
+        </div>
+        <div class="readout num" id="readout"></div>
+        <div class="research" id="research"></div>
+        <div class="coach" id="coach"></div>
+        <div class="step" id="step"></div>
+        <div class="actions" id="crossRow"></div>
+        <div class="actions" id="actions"></div>
+        <ul class="fills" id="fills"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>Last round, explained</h2>
+        <div id="report"></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel">
+        <h2>Risk</h2>
+        <div id="risk"></div>
+      </section>
+      <section class="panel">
+        <h2>Quote board</h2>
+        <div class="scroll"><table id="board"></table></div>
+      </section>
+      <section class="panel">
+        <h2>Session profit and loss</h2>
+        <canvas id="curve" role="img" aria-label="Line chart of session profit and loss by round"></canvas>
+      </section>
+    </div>
+  </main>
+
+  <details>
+    <summary>Desk glossary</summary>
+    <dl>
+      <div><dt>Implied vol</dt><dd>The volatility that makes the pricing formula match an option's price. Desks quote options in vol because it stays comparable as spot moves.</dd></div>
+      <div><dt>Smile</dt><dd>Implied vol plotted by strike. Downside puts trade at higher vol because crashes are feared more than rallies.</dd></div>
+      <div><dt>Skew</dt><dd>The tilt of the smile. It steepens when people fear a fall and flattens when they chase a rally, so a book long puts and short calls carries skew risk even at zero vega.</dd></div>
+      <div><dt>Crossing the spread</dt><dd>Trading at another desk's price instead of waiting for a customer. It costs edge and buys certainty.</dd></div>
+      <div><dt>Spread, or edge</dt><dd>The gap between what you trade at and fair value. This is a market maker's income.</dd></div>
+      <div><dt>Picked off</dt><dd>Trading at a stale or wrong price against someone faster or better informed. Also called adverse selection.</dd></div>
+      <div><dt>Delta</dt><dd>How much your book gains when Bitcoin rises one dollar, shown as an equivalent position in BTC. Hedged with the future.</dd></div>
+      <div><dt>Gamma</dt><dd>How fast delta changes as spot moves. Long options is long gamma: big moves pay you in either direction. Short gamma is the reverse.</dd></div>
+      <div><dt>Theta</dt><dd>What an option loses each hour as expiry approaches. It is the rent long gamma pays.</dd></div>
+      <div><dt>Vega</dt><dd>Dollars gained per one-point rise in implied vol. Long options is long vega.</dd></div>
+      <div><dt>Event premium</dt><dd>Extra implied vol ahead of scheduled news. It vanishes when the news is out, whatever the news says.</dd></div>
+    </dl>
+  </details>
+  <footer>A teaching simulation with invented prices and simplified rules. It is not trading advice.</footer>
+</div>
+
+<script src="engine.js"></script>
+<script>
+const E = Engine, $ = id => document.getElementById(id);
+let s;
+
+const money = (x, sign) => (x < 0 ? '−' : sign ? '+' : '') + '$' + Math.abs(Math.round(x)).toLocaleString('en-US');
+const cls = x => Math.round(x) > 0 ? 'gain' : Math.round(x) < 0 ? 'loss' : 'muted';
+const signed = (x, d) => (x < 0 ? '−' : '+') + Math.abs(x).toFixed(d);
+const clock = r => String((r * E.HOURS) % 24).padStart(2, '0') + ':00';
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+
+const PARTS = [
+  ['edge', 'Spread from customers'], ['picked', 'Fast and informed traders'], ['cross', 'Spread paid to other desks'], ['delta', 'Delta: direction'],
+  ['gamma', 'Gamma: size of the move'], ['theta', 'Theta: time passing'], ['vega', 'Vega: vol changing'], ['skewp', 'Skew changing'], ['carry', 'Funding on the hedge'],
+  ['fees', 'Hedge fees'], ['fines', 'Limit fines'],
+];
+function attribution(parts, total) {
+  const p = { ...parts, gamma: parts.gamma + (parts.other || 0) };
+  const rows = PARTS.filter(([k]) => Math.abs(p[k]) >= 0.5 || k === 'edge');
+  const max = Math.max(1, ...rows.map(([k]) => Math.abs(p[k])));
+  return '<div class="attr">' + rows.map(([k, label]) => {
+    const v = p[k], w = Math.abs(v) / max * 50;
+    return `<span>${label}</span><span class="b"><i style="${v >= 0 ? 'left:50%' : `right:50%`};width:${w}%;background:var(--${v >= 0 ? 'gain' : 'loss'})"></i></span><span class="num ${cls(v)}">${money(v, true)}</span>`;
+  }).join('') + `<div class="tot"><span>Total</span><span class="num ${cls(total)}">${money(total, true)}</span></div></div>`;
+}
+
+function fillLine(f, reveal) {
+  const o = E.BOOK[f.i];
+  const tag = reveal && f.kind === 'arb' ? '<span class="tag loss">fast trader</span>' : reveal && f.kind === 'informed' ? '<span class="tag">informed buyer</span>' : '';
+  return `<li><span>You ${f.custBuys ? 'sold' : 'bought'} ${f.size} × ${o.name} at <span class="num">${money(f.px)}</span>${tag}</span>` +
+    (reveal ? `<span class="num ${cls(f.edge)}">${money(f.edge, true)}</span>` : '') + '</li>';
+}
+
+function render() {
+  const g = E.greeks(s), pnl = E.equity(s), done = s.phase === 'done', H = f => E.has(s, f), full = H('skew'), LIM = E.limits(s);
+  const passedSet = passedLevels(), sig = passedSet.join(',');
+  if ($('levelSel').dataset.sig !== sig) {
+    const chapters = ['Training', 'Market regimes', 'Stress days', 'House rules', 'Desk head'];
+    $('levelSel').innerHTML = chapters.map((c, ci) => `<optgroup label="${ci * 10 + 1} to ${ci * 10 + 10}: ${c}">` +
+      Array.from({ length: 10 }, (_, k) => ci * 10 + k + 1).map(n => `<option value="${n}">${n}. ${E.LEVELS[n].name}${passedSet.includes(n) ? ' ✓' : ''}</option>`).join('') + '</optgroup>').join('');
+    $('levelSel').dataset.sig = sig;
+  }
+  $('levelSel').value = s.level;
+  $('lvPrev').disabled = s.level <= 1; $('lvNext').disabled = s.level >= 50;
+  $('lvPrev').dataset.level = s.level - 1; $('lvNext').dataset.level = s.level + 1;
+  $('levelName').innerHTML = `<b>Level ${s.level}: ${E.LEVELS[s.level].name}</b><span class="muted">${E.LEVELS[s.level].add}</span>`;
+  $('ctlTilt').hidden = !H('skew'); $('ctlSize').hidden = !H('size'); $('research').hidden = !H('research');
+  const quoteStep = H('research') ? 'Pick a mid vol, a spread, a skew and a size. Spend research runs when the price is unclear.' : H('size') ? 'Pick a mid vol, a spread, a skew and a size.' : H('skew') ? 'Pick a mid vol, a spread and a skew.' : 'Pick a mid vol and a spread. You buy options at your bid and sell at your offer.';
+  const manageStep = H('cross') ? '<b>Manage.</b> Buy or sell options from other desks to fix your vega, then hedge your delta with the future.' : "<b>Hedge.</b> Your trades leave you exposed to Bitcoin's direction. Trade the future to remove it.";
+  $('briefList').innerHTML = `<li><b>Quote.</b> ${quoteStep}</li><li><b>Trade.</b> Customers hit your quotes for two hours. Tight quotes trade more and earn less each.</li><li>${manageStep}</li><li><b>Learn.</b> The clock runs, prices move, and your result is split into its causes.</li>`;
+  $('briefNote').textContent = 'Option prices are quoted as implied volatility: a higher vol means a more expensive option. ' +
+    `Level ${s.level}: ${E.LEVELS[s.level].add}` + (s.cfg.maxBreaches === 1 ? ' One limit breach ends the day.' : ' Three limit breaches end the day.');
+  const midScreen = (s.screen.lo + s.screen.hi) / 2;
+  $('coach').hidden = done || (s.level > 1 && s.round > 0);
+  $('coach').innerHTML = s.level > 1 ? `<b>New on level ${s.level}:</b> ${E.LEVELS[s.level].add}` : s.phase === 'hedge'
+    ? '<b>Coach:</b> Customers have traded and left you with delta. Hedge to flat, so Bitcoin going up or down cannot hurt you.'
+    : s.round === 0
+      ? `<b>Coach:</b> Other desks quote ${s.screen.lo.toFixed(1)} to ${s.screen.hi.toFixed(1)}. Keep your mid near the middle (${midScreen.toFixed(1)}) and try a spread of about 5. Then open your quotes.`
+      : `<b>Coach:</b> Fair value moves every round. Bring your mid back to the middle of the other desks' range (${midScreen.toFixed(1)}). ${Math.abs(g.vega) > 600 ? `Your vega is ${g.vega > 0 ? 'long, so shade your mid a point lower to sell' : 'short, so shade your mid a point higher to buy'}.` : 'Try a tighter or wider spread and watch what the report says.'}`;
+  const r = Math.min(s.round, E.ROUNDS - 1), last = s.spotHist.length > 1 ? s.S - s.spotHist[s.spotHist.length - 2] : 0;
+  $('stats').innerHTML =
+    `<div class="stat"><small>Clock (UTC)</small><b>${done ? 'Closed' : clock(s.round)}</b></div>` +
+    `<div class="stat"><small>Round</small><b>${done ? s.round : s.round + 1} / ${s.rounds}</b></div>` +
+    `<div class="stat"><small>Bitcoin</small><b>${money(s.S)} <span class="${cls(last)}" style="font-size:13px">${last ? money(last, true) : ''}</span></b></div>` +
+    `<div class="stat"><small>Session P&amp;L</small><b class="${cls(pnl)}">${money(pnl, true)}</b></div>` +
+    (s.cfg.target ? `<div class="stat"><small>Target</small><b>${money(s.cfg.target, true)}</b></div>` : '') +
+    `<div class="stat"><small>Limit breaches</small><span class="dots" aria-label="${s.breaches} of ${s.cfg.maxBreaches}">${Array.from({ length: s.cfg.maxBreaches }, (_, i) => `<i class="${i < s.breaches ? 'on' : ''}"></i>`).join('')}</span></div>`;
+
+  $('news').innerHTML = done ? '<b>Close</b>The session is over. Your debrief is above.' : `<b>${clock(s.round)}</b>${s.news}`;
+
+  // controls
+  const lock = s.phase !== 'quote';
+  $('mark').value = s.mark; $('width').value = s.width; $('tilt').value = s.tilt;
+  $('mark').disabled = $('width').disabled = $('tilt').disabled = lock;
+  $('markOut').textContent = s.mark.toFixed(1); $('widthOut').textContent = s.width.toFixed(1);
+  $('tiltOut').textContent = s.tilt.toFixed(2); $('sizeOut').textContent = E.SIZES[s.size];
+  $('size').innerHTML = [1, 2, 3].map(n => `<button type="button" data-size="${n}" aria-pressed="${s.size === n}"${lock || s.cfg.forceSize ? ' disabled' : ''}>${E.SIZES[n]}</button>`).join('');
+  const it = s.intel || {}, canR = k => !lock && s.credits > 0 && !it[k], decay = H('decay');
+  const rb = (k, t, sub) => `<button type="button" data-res="${k}"${canR(k) ? '' : ' disabled'}>${t}<small>${it[k] ? 'Done this round' : sub}</small></button>`;
+  $('research').innerHTML = `<div class="rhead"><b>Research desk</b><span class="muted">${s.credits} run${s.credits === 1 ? '' : 's'} left today${decay ? ` · models retrained ${s.modelAge} round${s.modelAge === 1 ? '' : 's'} ago, jump model about ${Math.round(E.jumpAccuracy(s) * 100)}% accurate` : ''}</span></div>
+    <div class="actions">${rb('price', 'Reprice the surface', 'Narrows the fair value range')}${rb('flow', 'Classify the flow', 'Who is trading this round')}${rb('jump', 'Run the jump model', 'Odds of a big move')}${decay ? `<button type="button" data-res="retrain"${!lock && s.credits > 0 && s.modelAge > 0 ? '' : ' disabled'}>Retrain the models<small>${s.modelAge > 0 ? 'Restores their accuracy' : 'Models are fresh'}</small></button>` : ''}</div>
+    <ul class="notes">${it.price ? `<li class="good">Surface repriced. ${decay && s.modelAge > 1 ? 'The range on the chart is tighter, but a stale model can be confidently wrong.' : 'Fair vol and skew are inside the tighter range now drawn on the chart.'}</li>` : ''}${
+      it.flow ? `<li class="${it.flow.informed ? 'bad' : ''}">${it.flow.buyers}% of customers are buyers this round. ${it.flow.informed ? 'Informed call buying detected: someone is paying up whatever the price.' : 'No informed flow detected.'}</li>` : ''}${
+      it.jump ? `<li class="${it.jump === 'high' ? 'bad' : ''}">Jump risk this round is ${it.jump}. The model is right about ${decay ? Math.round(E.jumpAccuracy(s) * 100) + '% of the time at its current age' : 'nine times in ten'}.</li>` : ''}</ul>`;
+  const bid = s.mark - s.width / 2, ask = s.mark + s.width / 2;
+  $('readout').innerHTML = `You bid ${bid.toFixed(1)} and offer ${ask.toFixed(1)} at the money${full ? `, skew ${s.tilt.toFixed(2)}` : ''}. <span class="muted">Other desks: ${s.screen.lo.toFixed(1)} to ${s.screen.hi.toFixed(1)}${full ? `, skew ${s.screen.skLo.toFixed(2)} to ${s.screen.skHi.toFixed(2)}` : ''}.</span>`;
+  $('crossRow').innerHTML = '';
+
+  if (s.phase === 'quote') {
+    $('step').innerHTML = '<b>Step 1 of 2.</b> Set your quotes, then let customers trade against them.';
+    $('actions').innerHTML = '<button class="primary" type="button" data-act="open">Open quotes for two hours</button>';
+    $('fills').innerHTML = '';
+  } else if (s.phase === 'hedge') {
+    const n = s.fills.length, c = E.hedgeCost(s, 1);
+    $('step').innerHTML = `<b>Step 2 of 2.</b> ${n ? `${n} trade${n > 1 ? 's' : ''} done` : 'Nobody traded'}. Your net delta is <span class="num">${signed(g.delta, 2)} BTC</span>. ${H('cross') ? `Your vega is <span class="num">${money(g.vega, true)}</span> per point. Fix the vega first if you want to, then hedge.` : 'Hedge it before the market moves?'}${H('carry') && s.funding ? ` Funding this round: a ${s.funding > 0 ? 'long' : 'short'} hedge pays <span class="num">${money(Math.abs(s.funding))}</span> per BTC, the other side receives it.` : ''}${s.outage ? ' <b>The futures venue is down: you cannot hedge this round.</b>' : ''}`;
+    $('actions').innerHTML =
+      `<button class="primary" type="button" data-act="h1"${s.outage ? ' disabled' : ''}>Hedge to flat, run the clock<small>Fee ${money(c)}</small></button>` +
+      `<button type="button" data-act="h5"${s.outage ? ' disabled' : ''}>Hedge half<small>Fee ${money(E.hedgeCost(s, 0.5))}</small></button>` +
+      `<button type="button" data-act="h0">Run the clock unhedged<small>No fee, full exposure</small></button>`;
+    $('fills').innerHTML = s.fills.map(f => fillLine(f, false)).join('');
+    const cb = E.crossQuote(s, true), cs = E.crossQuote(s, false), nm = E.BOOK[cb.i].name;
+    if (H('cross')) $('crossRow').innerHTML = `<button type="button" data-act="xb">Buy ${E.CROSS_LOT} × ${nm} from another desk<small>${money(cb.px)} each. Adds vega and gamma.</small></button>` +
+      `<button type="button" data-act="xs">Sell ${E.CROSS_LOT} × ${nm} to another desk<small>${money(cs.px)} each. Removes vega and gamma.</small></button>`;
+  } else {
+    $('step').innerHTML = ''; $('fills').innerHTML = '';
+    $('actions').innerHTML = '<button type="button" data-act="new">Play this level again</button>';
+  }
+
+  // risk
+  const meter = (name, val, lim, text, cap) => {
+    const frac = Math.max(-1, Math.min(1, val / lim)), w = Math.abs(frac) * 50, hot = Math.abs(val) > lim * 0.8;
+    return `<div class="meter"><span class="name">${name}${Math.abs(val) > lim ? '<span class="pill loss">over limit</span>' : hot ? '<span class="pill loss">near limit</span>' : ''}</span><span class="num">${text}</span>` +
+      `<div class="bar"><i class="${hot ? 'hot' : ''}" style="${frac >= 0 ? 'left:50%' : 'right:50%'};width:${w}%"></i></div><span class="cap">${cap}</span></div>`;
+  };
+  const move1 = 0.5 * g.gamma * (0.01 * s.S) ** 2;
+  $('risk').innerHTML = '<div style="display:flex;flex-direction:column;gap:14px">' +
+    meter('Delta', g.delta, LIM.delta, `${signed(g.delta, 2)} BTC`, `Exposure to direction. Limit ±${LIM.delta} BTC. Options ${signed(g.optDelta, 2)}, hedge ${signed(s.perp, 2)}.`) +
+    meter('Vega', g.vega, LIM.vega, `${money(g.vega, true)} / pt`, `Gain if implied vol rises one point. Limit ±${money(LIM.vega)}.${s.cfg.stop !== null ? ` Stop-loss at ${money(s.cfg.stop)}.` : ''}`) +
+    `<div class="two"><div class="meter"><span class="name">Gamma</span><span class="num ${cls(move1)}">${money(move1, true)}</span><span class="cap">From a 1% spot move, either way.</span></div>` +
+    `<div class="meter"><span class="name">Theta</span><span class="num ${cls(g.theta)}">${money(g.theta, true)}</span><span class="cap">From two hours passing.</span></div></div></div>`;
+
+  // board
+  const q = E.quotes(s);
+  $('board').innerHTML = '<tr><th>Option</th><th>Bid</th><th>Offer</th><th>Position</th></tr>' + E.BOOK.map((o, i) =>
+    `<tr><td>${o.name}</td><td>${money(q[i].bid)}</td><td>${money(q[i].ask)}</td><td class="${s.pos[i] > 0 ? 'gain' : s.pos[i] < 0 ? 'loss' : 'muted'}">${s.pos[i] ? signed(s.pos[i], 0) : '0'}</td></tr>`).join('');
+
+  // report
+  const rep = s.report;
+  $('report').innerHTML = !rep
+    ? '<p class="muted" style="margin:0">After each round, this panel splits your result into its causes and shows what each trade was really worth. Play the first round to fill it.</p>'
+    : `<div style="display:flex;flex-direction:column;gap:12px">
+        <div class="num muted" style="font-size:13px">${clock(rep.round)} to ${clock(rep.round + 1)} · Bitcoin ${money(rep.S0)} → ${money(rep.S1)} · fair vol ${rep.iv0.toFixed(1)} → ${rep.iv1.toFixed(1)}${full ? ` · skew ${rep.sk0.toFixed(2)} → ${rep.sk1.toFixed(2)}` : ''}</div>
+        <ul class="notes">${rep.event ? `<li class="event">${rep.event}</li>` : ''}${rep.notes.map(n => `<li class="${n.tone}">${n.text}</li>`).join('')}</ul>
+        ${attribution(rep.parts, rep.total)}
+        ${rep.fills.length ? `<div><div class="muted" style="font-size:12.5px;margin-bottom:4px">Each trade against the fair value at the time</div><ul class="fills">${rep.fills.map(f => fillLine(f, true)).join('')}</ul></div>` : ''}
+      </div>`;
+
+  renderDebrief(pnl);
+  drawSmile(); drawCurve();
+}
+
+function renderDebrief(pnl) {
+  const el = $('debrief');
+  $('brief').hidden = s.phase === 'done' || !!store.get('voldesk-brief');
+  if (s.phase !== 'done') { el.hidden = true; return; }
+  const gr = E.grade(pnl, s.fired, s), bestKey = 'voldesk3-best-' + s.level, passed = !s.fired && pnl >= s.cfg.target && pnl > 0, up = s.level < 50 && passed, t = { ...s.totals, gamma: s.totals.gamma + s.totals.other };
+  if (passed && !passedLevels().includes(s.level)) store.set('voldesk-passed', JSON.stringify([...passedLevels(), s.level]));
+  let best = parseFloat(store.get(bestKey));
+  if (!s.fired && !(best >= pnl)) { best = pnl; store.set(bestKey, String(pnl)); }
+  const advice = {
+    edge: 'Customers paid your spread. That is the whole business; everything else is risk to manage.',
+    picked: 'Your quotes crossed fair value and faster traders took them. Keep your mid inside the range other desks show, and widen when you are unsure.',
+    delta: 'Direction moved your result. Hedge to flat every round: for a market maker direction is noise, not income.',
+    gamma: 'You were short options when spot jumped. Ahead of known events and after one-sided buying, shade your mid up so you sell less and buy more.',
+    theta: 'You held options and paid for the time that passed. Long gamma needs a move to earn its rent.',
+    vega: 'Your inventory lost when implied vol moved. Shade your mid against your position to get back toward flat.',
+    skewp: 'The skew moved against your mix of puts and calls. Watch which wing you are long and which you are short, not only the vega total.',
+    cross: 'You paid other desks a lot of spread. Shading your mid is the cheaper way to move inventory when you have time.',
+    carry: 'Funding on your hedge cost you. Check the funding rate before you hedge to flat, and keep the option book small when it runs against you.',
+    fees: 'Hedging fees added up. They are the price of not betting on direction.',
+    fines: 'Limit breaches cost you. Watch the risk panel before you run the clock.',
+  };
+  const praise = {
+    edge: advice.edge, picked: 'Even the informed flow paid your spread. Wide quotes did their job.',
+    delta: 'Direction went your way. Unless you meant it, that was luck and not skill.',
+    gamma: 'You owned options when spot made a big move, and the move paid you.',
+    theta: 'You had sold options and collected the time decay. That income comes with short gamma risk.',
+    vega: 'Your inventory was the right way round when implied vol moved. Ask yourself whether that was a view or luck.',
+    skewp: 'The skew moved in favour of your mix of puts and calls.', cross: '',
+    carry: 'Funding paid you to hold your hedge.',
+    fees: '', fines: '',
+  };
+  const ranked = Object.keys(advice).map(k => [k, t[k]]).sort((a, b) => a[1] - b[1]);
+  const worst = ranked.filter(([, v]) => v < -100).slice(0, 2), top = ranked[ranked.length - 1];
+  el.hidden = false;
+  el.innerHTML = `<h2>End of day debrief</h2>
+    <div class="cols">
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <h3>${gr.title}</h3>
+        <div class="big num ${cls(pnl)}">${money(pnl, true)}</div>
+        <div>${gr.line}</div>
+        ${s.cfg.target ? `<div><b>${passed ? 'Level passed.' : 'Level not passed.'}</b> The target was <span class="num">${money(s.cfg.target, true)}</span>.</div>` : ''}
+        <div class="muted">${s.trades} trades over ${s.round} rounds${best >= 0 || best < 0 ? ` · your best day: <span class="num">${money(best, true)}</span>` : ''}</div>
+        <div class="actions">${up ? `<button class="primary" type="button" data-level="${s.level + 1}">Move up to level ${s.level + 1}<small>${E.LEVELS[s.level + 1].name}</small></button>` : ''}<button class="${up ? '' : 'primary'}" type="button" data-act="new">Play this level again</button></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <div class="muted" style="font-size:12.5px">Where the day's result came from</div>
+        ${attribution(s.totals, pnl)}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div class="muted" style="font-size:12.5px">What to take from it</div>
+        <ul class="notes">
+          ${top[1] > 100 ? `<li class="good">${praise[top[0]]}</li>` : ''}
+          ${worst.map(([k]) => `<li class="bad">${advice[k]}</li>`).join('')}
+          <li>A researcher on this desk would now ask which of these numbers a better model could have improved: ${E.has(s, 'research') ? `the fair vol estimate, the skew, the flow read, or the jump call. You had ${s.credits} research run${s.credits === 1 ? '' : 's'} unspent.` : 'the fair vol estimate, the spread, or the hedge.'}</li>
+        </ul>
+      </div>
+    </div>`;
+}
+
+function setup(c) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
+  return [x, w, h];
+}
+
+function drawSmile() {
+  const [x, W, H] = setup($('smile'));
+  const ink = css('--ink'), muted = css('--muted'), line = css('--line'), accent = css('--accent');
+  const L = 40, R = 14, T = 12, B = 26, ks = E.BOOK.map(o => o.k);
+  const px = i => L + (W - L - R) * (i / (ks.length - 1));
+  const curve = (atm, sk) => ks.map(k => E.skew(atm, k, s.S, sk));
+  const bid = curve(s.mark - s.width / 2, s.tilt), ask = curve(s.mark + s.width / 2, s.tilt);
+  const la = curve(s.screen.lo, s.screen.skLo), lb = curve(s.screen.lo, s.screen.skHi);
+  const ha = curve(s.screen.hi, s.screen.skLo), hb = curve(s.screen.hi, s.screen.skHi);
+  const lo = la.map((v, i) => Math.min(v, lb[i])), hi = ha.map((v, i) => Math.max(v, hb[i]));
+  const fair = s.prevFair ? curve(s.prevFair.iv, s.prevFair.sk) : null;
+  const all = [...bid, ...ask, ...lo, ...hi, ...(fair || [])];
+  let y0 = Math.floor(Math.min(...all) - 2), y1 = Math.ceil(Math.max(...all) + 2);
+  const py = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  x.font = '11px "IBM Plex Mono", monospace'; x.textBaseline = 'middle';
+  const stepY = (y1 - y0) > 24 ? 10 : 5;
+  for (let v = Math.ceil(y0 / stepY) * stepY; v <= y1; v += stepY) {
+    x.strokeStyle = line; x.lineWidth = 1; x.beginPath(); x.moveTo(L, py(v)); x.lineTo(W - R, py(v)); x.stroke();
+    x.fillStyle = muted; x.textAlign = 'right'; x.fillText(v + '%', L - 6, py(v));
+  }
+  x.textAlign = 'center'; x.fillStyle = muted;
+  E.BOOK.forEach((o, i) => x.fillText(o.name, Math.min(W - R - 26, Math.max(L + 22, px(i))), H - 9));
+  const path = arr => { x.beginPath(); arr.forEach((v, i) => i ? x.lineTo(px(i), py(v)) : x.moveTo(px(i), py(v))); };
+  const band = (a, b, fill) => { x.beginPath(); a.forEach((v, i) => i ? x.lineTo(px(i), py(v)) : x.moveTo(px(i), py(v))); for (let i = b.length - 1; i >= 0; i--) x.lineTo(px(i), py(b[i])); x.closePath(); x.fillStyle = fill; x.fill(); };
+  band(hi, lo, css('--screen'));
+  band(ask, bid, css('--accent-soft'));
+  if (fair) { x.setLineDash([5, 4]); x.strokeStyle = ink; x.lineWidth = 1.5; path(fair); x.stroke(); x.setLineDash([]); }
+  x.strokeStyle = accent; x.lineWidth = 2.5; path(ask); x.stroke(); path(bid); x.stroke();
+  x.fillStyle = accent; x.textAlign = 'right';
+  x.fillText('offer', px(4) - 4, py(ask[4]) - 9); x.fillText('bid', px(4) - 4, py(bid[4]) + 10);
+  // this round's trades
+  const seen = {};
+  s.fills.forEach(f => {
+    const key = f.i + (f.custBuys ? 'a' : 'b'), n = seen[key] = (seen[key] || 0) + 1;
+    const cx = Math.min(W - R - 6, Math.max(L + 6, px(f.i) + (n - 1) * 11 - 5)), cy = py(f.custBuys ? ask[f.i] : bid[f.i]);
+    const r = 4 + f.size, d = f.custBuys ? -1 : 1;
+    x.beginPath(); x.moveTo(cx, cy + d * (3 + r * 1.4)); x.lineTo(cx - r * 0.8, cy + d * 3); x.lineTo(cx + r * 0.8, cy + d * 3); x.closePath();
+    x.fillStyle = ink; x.fill();
+  });
+}
+
+function drawCurve() {
+  const [x, W, H] = setup($('curve'));
+  const h = s.pnlHist, L = 6, R = 6, T = 10, B = 10;
+  const lo = Math.min(0, ...h), hi = Math.max(0, ...h), span = (hi - lo) || 1;
+  const px = i => L + (W - L - R) * (i / s.rounds), py = v => T + (H - T - B) * (1 - (v - lo) / span);
+  x.strokeStyle = css('--muted'); x.lineWidth = 1; x.setLineDash([3, 3]);
+  x.beginPath(); x.moveTo(L, py(0)); x.lineTo(W - R, py(0)); x.stroke(); x.setLineDash([]);
+  const end = h[h.length - 1], col = css(end >= 0 ? '--gain' : '--loss');
+  x.beginPath(); h.forEach((v, i) => i ? x.lineTo(px(i), py(v)) : x.moveTo(px(i), py(v)));
+  x.strokeStyle = col; x.lineWidth = 2; x.stroke();
+  x.beginPath(); x.arc(px(h.length - 1), py(end), 4, 0, 7); x.fillStyle = col; x.fill();
+}
+
+// ---- input ----
+$('mark').addEventListener('input', e => { s.mark = +e.target.value; render(); });
+$('width').addEventListener('input', e => { s.width = +e.target.value; render(); });
+$('tilt').addEventListener('input', e => { s.tilt = +e.target.value; render(); });
+document.addEventListener('click', e => {
+  const sz = e.target.closest('[data-size]'), rs = e.target.closest('[data-res]');
+  if (sz) { s.size = +sz.dataset.size; render(); document.querySelector(`[data-size="${s.size}"]`)?.focus(); return; }
+  if (rs) { E.research(s, rs.dataset.res); render(); return; }
+  const lv = e.target.closest('[data-level]');
+  if (lv) { if (+lv.dataset.level !== s.level || s.phase === 'done') { s = fresh(+lv.dataset.level); window.scrollTo({ top: 0 }); } render(); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'open') E.openMarket(s);
+  else if (a === 'xb' || a === 'xs') E.cross(s, a === 'xb');
+  else if (a === 'new') { s = fresh(s.level); window.scrollTo({ top: 0 }); }
+  else { E.hedge(s, a === 'h1' ? 1 : a === 'h5' ? 0.5 : 0); E.advance(s); if (s.phase === 'done') window.scrollTo({ top: 0 }); }
+  render();
+});
+$('levelSel').addEventListener('change', e => { s = fresh(+e.target.value); render(); });
+$('hideBrief').addEventListener('click', () => { $('brief').hidden = true; store.set('voldesk-brief', '1'); });
+if (store.get('voldesk-brief')) $('brief').hidden = true;
+addEventListener('resize', () => { drawSmile(); drawCurve(); });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => s && drawSmile());
+
+function passedLevels() { try { return JSON.parse(store.get('voldesk-passed')) || []; } catch { return []; } }
+function fresh(level) {
+  level = level || +store.get('voldesk-level') || 1;
+  store.set('voldesk-level', String(level));
+  const n = E.newGame((Math.random() * 2 ** 31) | 0, level);
+  n.mark = Math.round(n.screen.lo + n.screen.hi) / 2;
+  return n;
+}
+function start(saved) {
+  s = saved && saved.v === 5 && saved.pos && saved.cfg ? saved : fresh();
+  render();
+}
+start({});
+</script>
+</body>
+</html>
